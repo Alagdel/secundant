@@ -6,7 +6,10 @@ const RadioAir = {
     broadcast(senderMac, command, data = {}) {
         setTimeout(() => {
             this.devices.forEach(device => {
-                device.onDataRecv(senderMac, command, data);
+                // Клонируем данные через структурированное клонирование,
+                // чтобы изолировать память каждого устройства, как в реальном радиоэфире!
+                const isolatedData = structuredClone(data);
+                device.onDataRecv(senderMac, command, isolatedData);
             });
         }, 5);
     },
