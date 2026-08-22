@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Симулятор сети «Секундант» на 8 устройств</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>Проект «Секундант»: Эмулятор на 8 игроков</h1>
+        <p>Порядок ходов определяется строго последовательностью нажатия кнопок регистрации!</p>
+        <div class="controls">
+            <button id="addDeviceBtn" class="btn primary">➕ Добавить еще устройство</button>
+            <button id="resetAllBtn" class="btn danger">🔄 Полный сброс всех устройств</button>
+        </div>
+    </header>
+
+    <main id="networkMesh" class="mesh-container">
+        <!-- Сюда динамически добавятся 8 виртуальных ESP-01 -->
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>
