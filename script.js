@@ -54,8 +54,10 @@ class Esp01Secundant {
     hardwareButtonClick(buttonType) {
         if (this.gameState === "REGISTRATION") {
             if (this.myId === 0) {
+                // Регистрация доступна всем незарегистрированным
                 RadioAir.broadcast(this.mac, "CMD_REG_REQUEST");
-            } else {
+            } else if (this.myId === 1) {
+                // Инициализировать старт игры КРИТИЧЕСКИ разрешено ТОЛЬКО Игроку №1
                 RadioAir.broadcast(this.mac, "CMD_START_GAME");
             }
         } 
@@ -124,76 +126,86 @@ class Esp01Secundant {
         this.gameState = "ROUND_OVER";
     }
 
-    updateVisuals() {
-        if (!this.domElement) return;
+updateVisuals() {
+    if (!this.domElement) return;
 
-        const idLabel = this.domElement.querySelector('.device-id');
-        const led = this.domElement.querySelector('.ws2812b-led');
-        const btnNext = this.domElement.querySelector('.btn-next');
-        const btnPas = this.domElement.querySelector('.btn-pas');
+    const idLabel = this.domElement.querySelector('.device-id');
+    const led = this.domElement.querySelector('.ws2812b-led');
+    const btnNext = this.domElement.querySelector('.btn-next');
+    const btnPas = this.domElement.querySelector('.btn-pas');
 
-        led.className = 'ws2812b-led';
-        this.domElement.classList.remove('active-turn');
+    led.className = 'ws2812b-led';
+    this.domElement.classList.remove('active-turn');
 
-        if (this.gameState === "REGISTRATION") {
-            if (this.myId === 0) {
-                idLabel.innerText = "ID: Не назначен";
-                led.classList.add('led-registration');
-                btnNext.innerText = "Зарегистрироваться";
-            } else {
-                idLabel.innerText = `ID: ${this.myId} (Ждет)`;
-                led.classList.add('led-registration'); 
-                btnNext.innerText = "🚀 Старт Игры";
-            }
-            btnNext.disabled = false;
-            btnPas.disabled = true;
-        } 
+    if (this.gameState === "REGISTRATION") {
+        btnPas.disabled = true;
         
-        else if (this.gameState === "PLAYING") {
-            // Если игра началась, а у модуля ID по-прежнему 0 — он остался за бортом
-            if (this.myId === 0) {
-                idLabel.innerText = "ЗА БОРТОМ";
-                led.className = 'ws2812b-led'; // Светодиод гаснет
-                btnNext.disabled = true;
-                btnPas.disabled = true;
-                btnNext.innerText = "Не участвует";
-                return;
-            }
-
-            idLabel.innerText = `ID: ${this.myId}`;
-            
-            if (this.currentPlayerId === this.myId) {
-                led.classList.add('led-my-turn');
-                this.domElement.classList.add('active-turn');
-                btnNext.disabled = false;
-                btnPas.disabled = false;
-                btnNext.innerText = "Конец хода";
-            } else {
-                btnNext.disabled = true;
-                btnPas.disabled = true;
-                btnNext.innerText = "Ожидание...";
-                
-                if (this.playerActiveStatus[this.myId] === false) {
-                    led.classList.add('led-passed');
-                    idLabel.innerText = `ID: ${this.myId} (ПАС)`;
-                } else {
-                    led.classList.add('led-waiting');
-                }
-            }
-        } 
-        
-        else if (this.gameState === "ROUND_OVER") {
-            if (this.myId === 0) {
-                idLabel.innerText = "ЗА БОРТОМ";
-            } else {
-                idLabel.innerText = `ID: ${this.myId} (Финиш)`;
-            }
+        if (this.myId === 0) {
+            idLabel.innerText = "ID: Не назначен";
             led.classList.add('led-registration');
+            btnNext.innerText = "Зарегистрироваться";
+            btnNext.disabled = false;
+        } 
+        else if (this.myId === 1) {
+            // Только у первого игрока кнопка превращается в запуск игры
+            idLabel.innerText = "ID: 1 (Лидер)";
+            led.classList.add('led-registration'); 
+            btnNext.innerText = "🚀 СТАРТ ИГРЫ";
+            btnNext.disabled = false;
+        } 
+        else {
+            // У остальных зарегистрированных кнопка блокируется — они ждут Лидера
+            idLabel.innerText = `ID: ${this.myId} (Ждет старта)`;
+            led.classList.add('led-registration'); 
+            btnNext.innerText = "Ожидание Лидера...";
+            btnNext.disabled = true;
+        }
+    } 
+    
+    else if (this.gameState === "PLAYING") {
+        if (this.myId === 0) {
+            idLabel.innerText = "ЗА БОРТОМ";
             btnNext.disabled = true;
             btnPas.disabled = true;
-            btnNext.innerText = "Раунд окончен";
+            btnNext.innerText = "Не участвует";
+            return;
         }
+
+        idLabel.innerText = `ID: ${this.myId}`;
+        
+        if (this.currentPlayerId === this.myId) {
+            led.classList.add('led-my-turn');
+            this.domElement.classList.add('active-turn');
+            btnNext.disabled = false;
+            btnPas.disabled = false;
+            btnNext.innerText = "Конец хода";
+        } else {
+            btnNext.disabled = true;
+            btnPas.disabled = true;
+            btnNext.innerText = "Ожидание...";
+            
+            if (this.playerActiveStatus[this.myId] === false) {
+                led.classList.add('led-passed');
+                idLabel.innerText = `ID: ${this.myId} (ПАС)`;
+            } else {
+                led.classList.add('led-waiting');
+            }
+        }
+    } 
+    
+    else if (this.gameState === "ROUND_OVER") {
+        if (this.myId === 0) {
+            idLabel.innerText = "ЗА БОРТОМ";
+        } else {
+            idLabel.innerText = `ID: ${this.myId} (Финиш)`;
+        }
+        led.classList.add('led-registration');
+        btnNext.disabled = true;
+        btnPas.disabled = true;
+        btnNext.innerText = "Раунд окончен";
     }
+}
+
 }
 
 function generateRandomMac() {
