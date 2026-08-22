@@ -32,27 +32,35 @@ class Esp01Secundant {
         RadioAir.registerDevice(this);
     }
 
-    render(container) {
-        const card = document.createElement('div');
-        card.className = 'esp-device';
-        card.id = `esp-${this.mac.replace(/:/g, '')}`;
-        card.innerHTML = `
-            <div class="mac-label">MAC: ${this.mac}</div>
-            <div class="device-id">ID: Не назначен</div>
-            <div class="ws2812b-led led-registration"></div>
-            <div class="hardware-buttons">
-                <button class="hw-btn btn-next">Зарегистрироваться</button>
-                <button class="hw-btn btn-pas" disabled>GPIO2 (Пас)</button>
-            </div>
-        `;
-        
-        card.querySelector('.btn-next').addEventListener('click', () => this.hardwareButtonClick("NEXT"));
-        card.querySelector('.btn-pas').addEventListener('click', () => this.hardwareButtonClick("PAS"));
-        
-        this.domElement = card;
-        container.appendChild(card);
-        this.updateVisuals();
-    }
+render(container) {
+    const card = document.createElement('div');
+    card.className = 'esp-device';
+    card.id = `esp-${this.mac.replace(/:/g, '')}`;
+    card.innerHTML = `
+        <div class="mac-label">MAC: ${this.mac}</div>
+        <div class="device-id">ID: Не назначен</div>
+        <div class="ws2812b-led led-registration"></div>
+        <div class="hardware-buttons">
+            <button class="hw-btn btn-next">Зарегистрироваться</button>
+            <button class="hw-btn btn-pas" disabled>GPIO2 (Пас)</button>
+        </div>
+        <!-- Новый блок для визуализации стека данных ОЗУ -->
+        <div class="device-debug-stack">
+            <div class="debug-title">RAM (Внутренний стек):</div>
+            <div class="debug-item">my_id: <span class="ram-my-id">0</span></div>
+            <div class="debug-item">current_player: <span class="ram-curr-player">1</span></div>
+            <div class="debug-item">registered_macs[]: <br><span class="ram-macs-list">- пуст -</span></div>
+            <div class="debug-item">player_active[]: <br><span class="ram-status-list">- пуст -</span></div>
+        </div>
+    `;
+    
+    card.querySelector('.btn-next').addEventListener('click', () => this.hardwareButtonClick("NEXT"));
+    card.querySelector('.btn-pas').addEventListener('click', () => this.hardwareButtonClick("PAS"));
+    
+    this.domElement = card;
+    container.appendChild(card);
+    this.updateVisuals();
+}
 
     hardwareButtonClick(buttonType) {
         if (this.gameState === "REGISTRATION") {
@@ -206,6 +214,41 @@ updateVisuals() {
         btnNext.disabled = true;
         btnPas.disabled = true;
         btnNext.innerText = "Раунд окончен";
+    }
+    // === КОД ДЛЯ ОТРИСОВКИ СТЕКА ДАННЫХ (ОЗУ) ===
+    const ramMyId = this.domElement.querySelector('.ram-my-id');
+    const ramCurrPlayer = this.domElement.querySelector('.ram-curr-player');
+    const ramMacsList = this.domElement.querySelector('.ram-macs-list');
+    const ramStatusList = this.domElement.querySelector('.ram-status-list');
+
+    // 1. Выводим переменные ID
+    ramMyId.innerText = this.myId;
+    ramCurrPlayer.innerText = this.gameState === "PLAYING" ? this.currentPlayerId : "—";
+
+    // 2. Выводим список зарегистрированных MAC-адресов
+    if (this.registeredMacs.length > 0) {
+        ramMacsList.innerHTML = this.registeredMacs
+            .map((mac, idx) => {
+                const isItMe = mac === this.mac ? " (я)" : "";
+                return `[${idx + 1}]: ${mac.substring(12)}${isItMe}`; // Показываем только конец MAC для компактности
+            })
+            .join('<br>');
+    } else {
+        ramMacsList.innerText = "- пуст -";
+    }
+
+    // 3. Выводим карту активности игроков (кто играет, кто пасанул)
+    if (this.gameState !== "REGISTRATION" && this.registeredMacs.length > 0) {
+        let statusHTML = "";
+        for (let i = 1; i <= this.registeredMacs.length; i++) {
+            const isActive = this.playerActiveStatus[i];
+            const statusText = isActive ? "АКТИВЕН" : "ПАС";
+            const statusClass = isActive ? "status-active" : "status-pas";
+            statusHTML += `Игрок ${i}: <span class="${statusClass}">${statusText}</span><br>`;
+        }
+        ramStatusList.innerHTML = statusHTML;
+    } else {
+        ramStatusList.innerText = "- пуст -";
     }
 }
 
