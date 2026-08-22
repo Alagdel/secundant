@@ -1,0 +1,120 @@
+:root {
+    --bg-color: #1e1e24;
+    --card-bg: #2a2a35;
+    --text-color: #f5f5f7;
+    --led-off: #3a3a45;
+    --led-reg: #ffffff;
+    --led-turn: #2ecc71;
+    --led-wait: #e74c3c;
+    --led-pas: #7f8c8d;
+}
+
+body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    margin: 0;
+    padding: 20px;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 35px;
+    border-bottom: 1px solid #3a3a45;
+    padding-bottom: 20px;
+}
+
+.controls {
+    margin-top: 15px;
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+}
+
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.btn.primary { background-color: #3498db; color: #fff; }
+.btn.primary:hover { background-color: #2980b9; }
+.btn.danger { background-color: #e74c3c; color: #fff; }
+.btn.danger:hover { background-color: #c0392b; }
+
+.mesh-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+    justify-content: center;
+    max-width: 100%;
+    margin: 0 auto;
+}
+
+/* Карточка уменьшена для сетки из 8 устройств */
+.esp-device {
+    background-color: var(--card-bg);
+    border: 2px solid #444;
+    border-radius: 12px;
+    padding: 15px;
+    width: 190px;
+    text-align: center;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    position: relative;
+    transition: transform 0.2s, border-color 0.2s;
+}
+
+.esp-device.active-turn {
+    border-color: var(--led-turn);
+    transform: scale(1.05);
+}
+
+.mac-label {
+    font-size: 0.7rem;
+    color: #888;
+    font-family: monospace;
+    margin-bottom: 8px;
+}
+
+.device-id {
+    font-size: 1.2rem;
+    font-weight: bold;
+    margin: 8px 0;
+}
+
+.ws2812b-led {
+    width: 45px;
+    height: 45px;
+    border-radius: 50%;
+    margin: 12px auto;
+    background-color: var(--led-off);
+    box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+    transition: background 0.3s, box-shadow 0.3s;
+}
+
+.led-registration { background-color: var(--led-reg); box-shadow: 0 0 20px var(--led-reg); }
+.led-my-turn { background-color: var(--led-turn); box-shadow: 0 0 25px var(--led-turn); }
+.led-waiting { background-color: var(--led-wait); box-shadow: 0 0 15px var(--led-wait); }
+.led-passed { background-color: var(--led-pas); box-shadow: 0 0 5px var(--led-pas); }
+
+.hardware-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.hw-btn {
+    padding: 8px;
+    border: 1px solid #555;
+    border-radius: 4px;
+    background-color: #3a3a45;
+    color: #fff;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+.hw-btn:hover { background-color: #4e4e5a; }
+.hw-btn:disabled { opacity: 0.2; cursor: not-allowed; }
