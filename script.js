@@ -20,76 +20,118 @@ class Esp01Secundant {
     constructor(macAddress) {
         this.mac = macAddress;
         
-        this.myId = 0;              // 0 - не назначен (за бортом)
+        // Внутренние переменные прошивки (RAM микроконтроллера)
+        this.myId = 0;              
         this.gameState = "REGISTRATION"; 
         this.currentPlayerId = 1;
         this.registeredMacs = [];   
         this.playerActiveStatus = {}; 
         
+        // --- НОВЫЕ ПЕРЕМЕННЫЕ ДЛЯ КОНТРОЛЯ ДОСТАВКИ И ДУБЛИКАТОВ ---
+        this.myMsgCounter = 0;       // Наш собственный счётчик отправленных пакетов
+        this.lastProcessedMsg = {};  // Карта [MAC-адрес -> Последний обработанный msg_id]
+        this.lastReceivedCommand = "—"; // Для визуализации последнего принятого действия
+        this.lastReceivedMsgId = 0;     // Для визуализации ID последнего принятого пакета
+        
         this.domElement = null;
         RadioAir.registerDevice(this);
     }
 
-render(container) {
-    const card = document.createElement('div');
-    card.className = 'esp-device';
-    card.id = `esp-${this.mac.replace(/:/g, '')}`;
-    card.innerHTML = `
-        <div class="mac-label">MAC: ${this.mac}</div>
-        <div class="device-id">ID: Не назначен</div>
-        <div class="ws2812b-led led-registration"></div>
-        <div class="hardware-buttons">
-            <button class="hw-btn btn-next">Зарегистрироваться</button>
-            <button class="hw-btn btn-pas" disabled>GPIO2 (Пас)</button>
-        </div>
-        <!-- Новый блок для визуализации стека данных ОЗУ -->
-        <div class="device-debug-stack">
-            <div class="debug-title">RAM (Внутренний стек):</div>
-            <div class="debug-item">my_id: <span class="ram-my-id">0</span></div>
-            <div class="debug-item">current_player: <span class="ram-curr-player">1</span></div>
-            <div class="debug-item">registered_macs[]: <br><span class="ram-macs-list">- пуст -</span></div>
-            <div class="debug-item">player_active[]: <br><span class="ram-status-list">- пуст -</span></div>
-        </div>
-    `;
     
-    card.querySelector('.btn-next').addEventListener('click', () => this.hardwareButtonClick("NEXT"));
-    card.querySelector('.btn-pas').addEventListener('click', () => this.hardwareButtonClick("PAS"));
-    
-    this.domElement = card;
-    container.appendChild(card);
-    this.updateVisuals();
-}
 
+    render(container) {
+        const card = document.createElement('div');
+        card.className = 'esp-device';
+        card.id = `esp-${this.mac.replace(/:/g, '')}`;
+        card.innerHTML = `
+            <div class="mac-label">MAC: ${this.mac}</div>
+            <div class="device-id">ID: Не назначен</div>
+            <div class="ws2812b-led led-registration"></div>
+            <div class="hardware-buttons">
+                <button class="hw-btn btn-next">Зарегистрироваться</button>
+                <button class="hw-btn btn-pas" disabled>GPIO2 (Пас)</button>
+            </div>
+            
+            <div class="device-debug-stack">
+                <div class="debug-title">RAM (Внутренний стек):</div>
+                <div class="debug-item">my_id: <span class="ram-my-id">0</span></div>
+                <div class="debug-item">current_player: <span class="ram-curr-player">1</span></div>
+                
+                <!-- НОВЫЕ ПОЛЯ ОТОБРАЖЕНИЯ СЧЁТЧИКОВ ПАКЕТОВ -->
+                <div class="debug-item" style="color: #3498db;">TX msg_id (отправлено): <span class="ram-tx-id">0</span></div>
+                <div class="debug-item" style="color: #e67e22;">RX last_packet: <span class="ram-rx-packet">—</span></div>
+                
+                <div class="debug-item">registered_macs[]: <br><span class="ram-macs-list">- пуст -</span></div>
+                <div class="debug-item">player_active[]: <br><span class="ram-status-list">- пуст -</span></div>
+            </div>
+        `;
+        
+        card.querySelector('.btn-next').addEventListener('click', () => this.hardwareButtonClick("NEXT"));
+        card.querySelector('.btn-pas').addEventListener('click', () => this.hardwareButtonClick("PAS"));
+        
+        this.domElement = card;
+        container.appendChild(card);
+        this.updateVisuals();
+    }
+
+
+    // Имитация физического нажатия кнопок на модуле
     hardwareButtonClick(buttonType) {
+        let command = "";
+        
         if (this.gameState === "REGISTRATION") {
             if (this.myId === 0) {
-                // Регистрация доступна всем незарегистрированным
-                RadioAir.broadcast(this.mac, "CMD_REG_REQUEST");
+                command = "CMD_REG_REQUEST";
             } else if (this.myId === 1) {
-                // Инициализировать старт игры КРИТИЧЕСКИ разрешено ТОЛЬКО Игроку №1
-                RadioAir.broadcast(this.mac, "CMD_START_GAME");
+                command = "CMD_START_GAME";
             }
         } 
         else if (this.gameState === "PLAYING" && this.currentPlayerId === this.myId) {
-            if (buttonType === "NEXT") {
-                RadioAir.broadcast(this.mac, "CMD_NEXT_TURN");
-            } else if (buttonType === "PAS") {
-                RadioAir.broadcast(this.mac, "CMD_PAS");
+            if (buttonType === "NEXT") command = "CMD_NEXT_TURN";
+            if (buttonType === "PAS") command = "CMD_PAS";
+        }
+
+        // Если действие валидно для текущего состояния — отправляем его в сеть
+        if (command !== "") {
+            this.myMsgCounter++; // Инкрементируем TX счетчик перед каждой отправкой
+            
+            // Имитируем отправку 4 копий пакета подряд (как договаривались для надежности)
+            for (let i = 0; i < 4; i++) {
+                RadioAir.broadcast(this.mac, command, { msg_id: this.myMsgCounter });
             }
         }
     }
-
+    // Аналог обработчика void onDataRecv(...) на С++ в ESP
     onDataRecv(senderMac, command, data) {
-        // Логика РЕГИСТРАЦИИ (Строгая хронологическая очередь)
+        const incomingMsgId = data.msg_id;
+
+        // Инициализируем счётчик для этого отправителя в нашей памяти, если его ещё нет
+        if (!this.lastProcessedMsg[senderMac]) {
+            this.lastProcessedMsg[senderMac] = 0;
+        }
+
+        // КРИТИЧЕСКАЯ ФИЛЬТРАЦИЯ ДУБЛИКАТОВ:
+        // Если пришедший msg_id меньше или равен уже обработанному — полностью игнорируем пакет
+        if (incomingMsgId <= this.lastProcessedMsg[senderMac]) {
+            return; 
+        }
+
+        // Если пакет новый — запоминаем его msg_id как последний обработанный от данного устройства
+        this.lastProcessedMsg[senderMac] = incomingMsgId;
+        
+        // Сохраняем данные для вывода на экран отладки
+        const senderIndex = this.registeredMacs.indexOf(senderMac) + 1;
+        const senderLabel = senderIndex > 0 ? `Игрок ${senderIndex}` : `Новый (${senderMac.substring(12)})`;
+        this.lastReceivedCommand = command;
+        this.lastReceivedMsgId = incomingMsgId;
+
+        // ЛОГИКА ФАЗЫ РЕГИСТРАЦИИ
         if (this.gameState === "REGISTRATION") {
             if (command === "CMD_REG_REQUEST") {
                 if (!this.registeredMacs.includes(senderMac)) {
                     this.registeredMacs.push(senderMac);
-                    
                     const index = this.registeredMacs.indexOf(this.mac);
-                    if (index !== -1) {
-                        this.myId = index + 1; // 1, 2, 3... в порядке нажатия
-                    }
+                    if (index !== -1) this.myId = index + 1;
                 }
             } 
             else if (command === "CMD_START_GAME") {
@@ -103,7 +145,7 @@ render(container) {
             }
         }
         
-        // Логика ИГРЫ
+        // ЛОГИКА ФАЗЫ ИГРЫ
         else if (this.gameState === "PLAYING") {
             const senderId = this.registeredMacs.indexOf(senderMac) + 1;
 
@@ -121,7 +163,7 @@ render(container) {
         this.updateVisuals();
     }
 
-    moveToNextPlayer() {
+   moveToNextPlayer() {
         const total = this.registeredMacs.length;
         let next = this.currentPlayerId;
         
@@ -135,121 +177,130 @@ render(container) {
         this.gameState = "ROUND_OVER";
     }
 
-updateVisuals() {
-    if (!this.domElement) return;
+   updateVisuals() {
+        if (!this.domElement) return;
 
-    const idLabel = this.domElement.querySelector('.device-id');
-    const led = this.domElement.querySelector('.ws2812b-led');
-    const btnNext = this.domElement.querySelector('.btn-next');
-    const btnPas = this.domElement.querySelector('.btn-pas');
+        const idLabel = this.domElement.querySelector('.device-id');
+        const led = this.domElement.querySelector('.ws2812b-led');
+        const btnNext = this.domElement.querySelector('.btn-next');
+        const btnPas = this.domElement.querySelector('.btn-pas');
 
-    led.className = 'ws2812b-led';
-    this.domElement.classList.remove('active-turn');
+        led.className = 'ws2812b-led';
+        this.domElement.classList.remove('active-turn');
 
-    if (this.gameState === "REGISTRATION") {
-        btnPas.disabled = true;
-        
-        if (this.myId === 0) {
-            idLabel.innerText = "ID: Не назначен";
-            led.classList.add('led-registration');
-            btnNext.innerText = "Зарегистрироваться";
-            btnNext.disabled = false;
-        } 
-        else if (this.myId === 1) {
-            // Только у первого игрока кнопка превращается в запуск игры
-            idLabel.innerText = "ID: 1 (Лидер)";
-            led.classList.add('led-registration'); 
-            btnNext.innerText = "🚀 СТАРТ ИГРЫ";
-            btnNext.disabled = false;
-        } 
-        else {
-            // У остальных зарегистрированных кнопка блокируется — они ждут Лидера
-            idLabel.innerText = `ID: ${this.myId} (Ждет старта)`;
-            led.classList.add('led-registration'); 
-            btnNext.innerText = "Ожидание Лидера...";
-            btnNext.disabled = true;
-        }
-    } 
-    
-    else if (this.gameState === "PLAYING") {
-        if (this.myId === 0) {
-            idLabel.innerText = "ЗА БОРТОМ";
-            btnNext.disabled = true;
+        if (this.gameState === "REGISTRATION") {
             btnPas.disabled = true;
-            btnNext.innerText = "Не участвует";
-            return;
-        }
-
-        idLabel.innerText = `ID: ${this.myId}`;
-        
-        if (this.currentPlayerId === this.myId) {
-            led.classList.add('led-my-turn');
-            this.domElement.classList.add('active-turn');
-            btnNext.disabled = false;
-            btnPas.disabled = false;
-            btnNext.innerText = "Конец хода";
-        } else {
-            btnNext.disabled = true;
-            btnPas.disabled = true;
-            btnNext.innerText = "Ожидание...";
             
-            if (this.playerActiveStatus[this.myId] === false) {
-                led.classList.add('led-passed');
-                idLabel.innerText = `ID: ${this.myId} (ПАС)`;
-            } else {
-                led.classList.add('led-waiting');
+            if (this.myId === 0) {
+                idLabel.innerText = "ID: Не назначен";
+                led.classList.add('led-registration');
+                btnNext.innerText = "Зарегистрироваться";
+                btnNext.disabled = false;
+            } 
+            else if (this.myId === 1) {
+                idLabel.innerText = "ID: 1 (Лидер)";
+                led.classList.add('led-registration'); 
+                btnNext.innerText = "🚀 СТАРТ ИГРЫ";
+                btnNext.disabled = false;
+            } 
+            else {
+                idLabel.innerText = `ID: ${this.myId} (Ждет старта)`;
+                led.classList.add('led-registration'); 
+                btnNext.innerText = "Ожидание Лидера...";
+                btnNext.disabled = true;
             }
+        } 
+        
+        else if (this.gameState === "PLAYING") {
+            if (this.myId === 0) {
+                idLabel.innerText = "ЗА БОРТОМ";
+                btnNext.disabled = true;
+                btnPas.disabled = true;
+                btnNext.innerText = "Не участвует";
+                return;
+            }
+
+            idLabel.innerText = `ID: ${this.myId}`;
+            
+            if (this.currentPlayerId === this.myId) {
+                led.classList.add('led-my-turn');
+                this.domElement.classList.add('active-turn');
+                btnNext.disabled = false;
+                btnPas.disabled = false;
+                btnNext.innerText = "Конец хода";
+            } else {
+                btnNext.disabled = true;
+                btnPas.disabled = true;
+                btnNext.innerText = "Ожидание...";
+                
+                if (this.playerActiveStatus[this.myId] === false) {
+                    led.classList.add('led-passed');
+                    idLabel.innerText = `ID: ${this.myId} (ПАС)`;
+                } else {
+                    led.classList.add('led-waiting');
+                }
+            }
+        } 
+        
+        else if (this.gameState === "ROUND_OVER") {
+            if (this.myId === 0) {
+                idLabel.innerText = "ЗА БОРТОМ";
+            } else {
+                idLabel.innerText = `ID: ${this.myId} (Финиш)`;
+            }
+            led.classList.add('led-registration');
+            btnNext.disabled = true;
+            btnPas.disabled = true;
+            btnNext.innerText = "Раунд окончен";
         }
-    } 
-    
-    else if (this.gameState === "ROUND_OVER") {
-        if (this.myId === 0) {
-            idLabel.innerText = "ЗА БОРТОМ";
+
+        // === ВЫВОД СОСТОЯНИЯ СТЕКА ДАННЫХ В RAM ===
+        const ramMyId = this.domElement.querySelector('.ram-my-id');
+        const ramCurrPlayer = this.domElement.querySelector('.ram-curr-player');
+        const ramMacsList = this.domElement.querySelector('.ram-macs-list');
+        const ramStatusList = this.domElement.querySelector('.ram-status-list');
+        
+        // Новые элементы для отображения пакетных счетчиков
+        const ramTxId = this.domElement.querySelector('.ram-tx-id');
+        const ramRxPacket = this.domElement.querySelector('.ram-rx-packet');
+
+        ramMyId.innerText = this.myId;
+        ramCurrPlayer.innerText = this.gameState === "PLAYING" ? this.currentPlayerId : "—";
+        
+        // Обновляем счетчики пакетов на экране
+        ramTxId.innerText = this.myMsgCounter;
+        if (this.lastReceivedCommand !== "—") {
+            ramRxPacket.innerText = `#${this.lastReceivedMsgId} (${this.lastReceivedCommand})`;
         } else {
-            idLabel.innerText = `ID: ${this.myId} (Финиш)`;
+            ramRxPacket.innerText = "—";
         }
-        led.classList.add('led-registration');
-        btnNext.disabled = true;
-        btnPas.disabled = true;
-        btnNext.innerText = "Раунд окончен";
-    }
-    // === КОД ДЛЯ ОТРИСОВКИ СТЕКА ДАННЫХ (ОЗУ) ===
-    const ramMyId = this.domElement.querySelector('.ram-my-id');
-    const ramCurrPlayer = this.domElement.querySelector('.ram-curr-player');
-    const ramMacsList = this.domElement.querySelector('.ram-macs-list');
-    const ramStatusList = this.domElement.querySelector('.ram-status-list');
 
-    // 1. Выводим переменные ID
-    ramMyId.innerText = this.myId;
-    ramCurrPlayer.innerText = this.gameState === "PLAYING" ? this.currentPlayerId : "—";
-
-    // 2. Выводим список зарегистрированных MAC-адресов
-    if (this.registeredMacs.length > 0) {
-        ramMacsList.innerHTML = this.registeredMacs
-            .map((mac, idx) => {
-                const isItMe = mac === this.mac ? " (я)" : "";
-                return `[${idx + 1}]: ${mac.substring(12)}${isItMe}`; // Показываем только конец MAC для компактности
-            })
-            .join('<br>');
-    } else {
-        ramMacsList.innerText = "- пуст -";
-    }
-
-    // 3. Выводим карту активности игроков (кто играет, кто пасанул)
-    if (this.gameState !== "REGISTRATION" && this.registeredMacs.length > 0) {
-        let statusHTML = "";
-        for (let i = 1; i <= this.registeredMacs.length; i++) {
-            const isActive = this.playerActiveStatus[i];
-            const statusText = isActive ? "АКТИВЕН" : "ПАС";
-            const statusClass = isActive ? "status-active" : "status-pas";
-            statusHTML += `Игрок ${i}: <span class="${statusClass}">${statusText}</span><br>`;
+        if (this.registeredMacs.length > 0) {
+            ramMacsList.innerHTML = this.registeredMacs
+                .map((mac, idx) => {
+                    const isItMe = mac === this.mac ? " (я)" : "";
+                    const lastId = this.lastProcessedMsg[mac] || 0;
+                    // Дополнительно выводим в списке маков, какой последний msg_id мы от них приняли
+                    return `[${idx + 1}]: ${mac.substring(12)}${isItMe} (rx:#${lastId})`;
+                })
+                .join('<br>');
+        } else {
+            ramMacsList.innerText = "- пуст -";
         }
-        ramStatusList.innerHTML = statusHTML;
-    } else {
-        ramStatusList.innerText = "- пуст -";
-    }
-}
 
+        if (this.gameState !== "REGISTRATION" && this.registeredMacs.length > 0) {
+            let statusHTML = "";
+            for (let i = 1; i <= this.registeredMacs.length; i++) {
+                const isActive = this.playerActiveStatus[i];
+                const statusText = isActive ? "АКТИВЕН" : "ПАС";
+                const statusClass = isActive ? "status-active" : "status-pas";
+                statusHTML += `Игрок ${i}: <span class="${statusClass}">${statusText}</span><br>`;
+            }
+            ramStatusList.innerHTML = statusHTML;
+        } else {
+            ramStatusList.innerText = "- пуст -";
+        }
+    }
 }
 
 function generateRandomMac() {
@@ -268,7 +319,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const addDeviceBtn = document.getElementById("addDeviceBtn");
     const resetAllBtn = document.getElementById("resetAllBtn");
 
-    // Инициализируем сразу 8 устройств для наглядности
     for(let i=0; i<8; i++) {
         const device = new Esp01Secundant(generateRandomMac());
         device.render(meshContainer);
