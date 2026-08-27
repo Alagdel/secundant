@@ -153,3 +153,6 @@ header {
 .status-active { color: #2ecc71 !important; }
 .status-pas { color: #e74c3c !important; }
 
+.ram-msg-counter {
+    color: #f1c40f !important; /* Желтый цвет для счетчиков пакетов */
+}
