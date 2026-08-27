@@ -4,12 +4,10 @@ const RadioAir = {
         this.devices.push(device);
     },
     broadcast(senderMac, command, data = {}) {
+        // Имитируем радиоэфир: пакет долетает до всех за 5мс
         setTimeout(() => {
             this.devices.forEach(device => {
-                // Клонируем данные через структурированное клонирование,
-                // чтобы изолировать память каждого устройства, как в реальном радиоэфире!
-                const isolatedData = structuredClone(data);
-                device.onDataRecv(senderMac, command, isolatedData);
+                device.onDataRecv(senderMac, command, data);
             });
         }, 5);
     },
